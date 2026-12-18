@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>待办清单</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --text: #1f2329;
+    --muted: #8f959e;
+    --border: #e5e6eb;
+    --primary: #3370ff;
+    --primary-hover: #245bdb;
+    --danger: #f53f3f;
+    --success: #00b42a;
+    --shadow: 0 2px 8px rgba(31, 35, 41, 0.06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 60px; }
+  .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  .header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+  .header .updated { color: var(--muted); font-size: 12px; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 7px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--primary); color: var(--primary); }
+  .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .btn-primary:hover { background: var(--primary-hover); color: #fff; }
+  .btn-danger { color: var(--danger); }
+  .btn-danger:hover { border-color: var(--danger); color: var(--danger); }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+  .stats { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .stat {
+    flex: 1; min-width: 120px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .stat .num { font-size: 26px; font-weight: 600; line-height: 1.2; }
+  .stat .label { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .stat.alert .num { color: var(--danger); }
+  .stat.focus .num { color: var(--primary); }
+
+  .panel {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px; box-shadow: var(--shadow); margin-bottom: 20px;
+  }
+  .panel h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+  .add-grid { display: grid; grid-template-columns: 2fr 1fr 1.3fr; gap: 10px; }
+  .add-grid .full { grid-column: 1 / -1; }
+  input, select, textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: 6px; font-size: 13px; font-family: inherit; color: var(--text);
+    background: #fff;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+  textarea { resize: vertical; min-height: 60px; }
+  .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+  .list { display: flex; flex-direction: column; gap: 12px; }
+  .task {
+    background: var(--card); border: 1px solid var(--border);
+    border-left: 3px solid var(--primary); border-radius: 10px;
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .task.is-overdue { border-left-color: var(--danger); }
+  .task.is-today { border-left-color: #ff7d00; }
+  .task.is-soon { border-left-color: #ffb400; }
+  .task.is-archived { opacity: .7; border-left-color: var(--success); }
+  .task-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .task-title { font-size: 15px; font-weight: 600; flex: 1; min-width: 160px; }
+  .task-id { color: var(--muted); font-size: 12px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+  .tag-normal { background: #e8f3ff; color: #3370ff; }
+  .tag-daily { background: #e8f3ff; color: #3370ff; }
+  .tag-weekly { background: #f5e8ff; color: #722ed1; }
+  .tag-deadline { background: #fff3e8; color: #d46b08; }
+  .tag-soon { background: #fff7e6; color: #d48806; }
+  .tag-today { background: #ffece8; color: #d4380d; }
+  .tag-overdue { background: #ffece8; color: #f53f3f; }
+  .tag-done { background: #e8ffea; color: #00a229; }
+  .task-meta { color: var(--muted); font-size: 12px; margin-top: 8px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .task-note { color: #4e5969; font-size: 13px; margin-top: 6px; }
+  .task-actions { display: flex; gap: 6px; margin-top: 10px; justify-content: flex-end; }
+  .edit-grid { display: grid; grid-template-columns: 2fr 1fr 1.3fr; gap: 8px; margin-top: 10px; }
+  .edit-grid .full { grid-column: 1 / -1; }
+  .empty { color: var(--muted); text-align: center; padding: 30px; font-size: 13px; }
+  details.archive summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; user-select: none; }
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #1f2329; color: #fff; padding: 10px 18px; border-radius: 6px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1>待办清单</h1>
+      <div class="updated" id="updated">加载中…</div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn" onclick="load()">刷新</button>
+      <button class="btn btn-primary" onclick="openAdd()">+ 新建待办</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="num" id="statTotal">0</div><div class="label">进行中</div></div>
+    <div class="stat focus"><div class="num" id="statFocus">0</div><div class="label">今日需关注</div></div>
+    <div class="stat alert"><div class="num" id="statOverdue">0</div><div class="label">逾期</div></div>
+  </div>
+
+  <div class="panel" id="addPanel" style="display:none;">
+    <h2>新建待办</h2>
+    <div class="add-grid">
+      <input id="addTitle" placeholder="任务内容，例如：完成浙大项目保障" />
+      <input id="addDue" type="date" title="截止日期" />
+      <select id="addReminder">
+        <option value="无">无提醒</option>
+        <option value="每天 09:00（每日汇总带出）">每天 09:00</option>
+        <option value="每周一 09:00（每日汇总带出）">每周一 09:00</option>
+        <option value="每周三 09:00（每日汇总带出）">每周三 09:00</option>
+        <option value="每周五 09:00（每日汇总带出）">每周五 09:00</option>
+        <option value="截止前提醒（每日汇总带出）">截止前提醒</option>
+      </select>
+      <input class="full" id="addNote" placeholder="备注（可选）" />
+    </div>
+    <div class="form-actions">
+      <button class="btn" onclick="closeAdd()">取消</button>
+      <button class="btn btn-primary" onclick="addTask()">添加</button>
+    </div>
+  </div>
+
+  <div class="list" id="taskList"></div>
+
+  <details class="archive" style="margin-top:18px;">
+    <summary id="archiveSummary">已归档 (0)</summary>
+    <div class="list" id="archivedList" style="margin-top:12px;"></div>
+  </details>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let state = { updated: "", tasks: [], archived: [] };
+const REMINDERS = ["无", "每天 09:00（每日汇总带出）", "每周一 09:00（每日汇总带出）", "每周三 09:00（每日汇总带出）", "每周五 09:00（每日汇总带出）", "截止前提醒（每日汇总带出）"];
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  setTimeout(function () { el.classList.remove("show"); }, 1800);
+}
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function daysUntil(dateStr) {
+  if (!dateStr || dateStr === "无") return null;
+  const parts = dateStr.split("-");
+  if (parts.length !== 3) return null;
+  const target = new Date(+parts[0], +parts[1] - 1, +parts[2]);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target - today) / 86400000);
+}
+function weekdayIndex() { return new Date().getDay(); }
+
+function tagInfo(t) {
+  if (t.status === "已完成") return { text: "已完成", cls: "tag-done" };
+  const d = daysUntil(t.due);
+  if (d !== null) {
+    if (d < 0) return { text: "逾期 " + (-d) + " 天", cls: "tag-overdue" };
+    if (d === 0) return { text: "今天到期", cls: "tag-today" };
+    if (d <= 7) return { text: "剩 " + d + " 天", cls: "tag-soon" };
+  }
+  const r = t.reminder || "";
+  if (r.indexOf("每天") === 0) return { text: "每日跟进", cls: "tag-daily" };
+  if (r.indexOf("每周") === 0) {
+    const wd = weekdayIndex();
+    const map = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 0 };
+    for (const k in map) {
+      if (r.indexOf("周" + k) >= 0) return { text: "每周" + k + "提醒", cls: map[k] === wd ? "tag-today" : "tag-weekly" };
+    }
+    return { text: "每周提醒", cls: "tag-weekly" };
+  }
+  if (r.indexOf("截止前") === 0) return { text: "截止前提醒", cls: "tag-deadline" };
+  return { text: "进行中", cls: "tag-normal" };
+}
+
+function isFocus(t) {
+  if (t.status === "已完成") return false;
+  const d = daysUntil(t.due);
+  if (d !== null && d <= 7) return true;
+  const r = t.reminder || "";
+  if (r.indexOf("每天") === 0) return true;
+  if (r.indexOf("每周") === 0) {
+    const wd = weekdayIndex();
+    const map = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 0 };
+    for (const k in map) if (r.indexOf("周" + k) >= 0 && map[k] === wd) return true;
+    return false;
+  }
+  return false;
+}
+function cardClass(t) {
+  if (t.status === "已完成") return "task is-archived";
+  const d = daysUntil(t.due);
+  if (d !== null) {
+    if (d < 0) return "task is-overdue";
+    if (d === 0) return "task is-today";
+    if (d <= 7) return "task is-soon";
+  }
+  return "task";
+}
+
+function render() {
+  document.getElementById("updated").textContent = "最后更新：" + (state.updated || "—");
+  const active = state.tasks.filter(function (t) { return t.status !== "已完成"; });
+  document.getElementById("statTotal").textContent = active.length;
+  document.getElementById("statFocus").textContent = active.filter(isFocus).length;
+  document.getElementById("statOverdue").textContent = active.filter(function (t) {
+    const d = daysUntil(t.due); return d !== null && d < 0;
+  }).length;
+
+  const list = document.getElementById("taskList");
+  if (!state.tasks.length) {
+    list.innerHTML = '<div class="empty">还没有待办，点右上角「+ 新建待办」添加一条吧。</div>';
+  } else {
+    list.innerHTML = state.tasks.map(function (t, i) { return taskHtml(t, i, false); }).join("");
+  }
+
+  const archived = state.archived || [];
+  document.getElementById("archiveSummary").textContent = "已归档 (" + archived.length + ")";
+  document.getElementById("archivedList").innerHTML = archived.length
+    ? archived.map(function (t, i) { return taskHtml(t, i, true); }).join("")
+    : '<div class="empty">暂无归档</div>';
+}
+
+function taskHtml(t, i, isArchive) {
+  const tag = tagInfo(t);
+  const meta = [];
+  if (t.created) meta.push("创建 " + esc(t.created));
+  if (t.due && t.due !== "无") meta.push("截止 " + esc(t.due));
+  if (t.reminder && t.reminder !== "无") meta.push("提醒 " + esc(t.reminder.replace("（每日汇总带出）", "")));
+  if (t.completed) meta.push("完成 " + esc(t.completed));
+  return '<div class="' + cardClass(t) + '" id="card-' + i + '">' +
+    '<div class="task-top">' +
+      '<span class="tag ' + tag.cls + '">' + esc(tag.text) + '</span>' +
+      '<span class="task-title">' + esc(t.title) + '</span>' +
+      '<span class="task-id">' + esc(t.id) + '</span>' +
+    '</div>' +
+    '<div class="task-meta">' + meta.map(function (m) { return '<span>' + m + '</span>'; }).join("") + '</div>' +
+    (t.note ? '<div class="task-note">' + esc(t.note) + '</div>' : '') +
+    '<div class="task-actions">' +
+      '<button class="btn btn-sm" onclick="toggleEdit(' + i + ',' + isArchive + ')">编辑</button>' +
+      (isArchive
+        ? '<button class="btn btn-sm" onclick="restoreTask(' + i + ')">恢复</button>'
+        : '<button class="btn btn-sm" onclick="completeTask(' + i + ')">完成</button>') +
+      '<button class="btn btn-sm btn-danger" onclick="deleteTask(' + i + ',' + isArchive + ')">删除</button>' +
+    '</div>' +
+    '<div id="edit-' + i + '" style="display:none;"></div>' +
+  '</div>';
+}
+
+function editHtml(t, i, isArchive) {
+  const options = REMINDERS.map(function (r) {
+    return '<option value="' + esc(r) + '"' + (r === t.reminder ? ' selected' : '') + '>' + esc(r.replace("（每日汇总带出）", "")) + '</option>';
+  }).join("");
+  return '<div class="edit-grid">' +
+    '<input id="edTitle-' + i + '" value="' + esc(t.title) + '" placeholder="任务内容" />' +
+    '<input id="edDue-' + i + '" type="date" value="' + esc(t.due && t.due !== "无" ? t.due : "") + '" />' +
+    '<select id="edReminder-' + i + '">' + options + '</select>' +
+    '<input class="full" id="edNote-' + i + '" value="' + esc(t.note) + '" placeholder="备注" />' +
+  '</div>' +
+  '<div class="form-actions">' +
+    '<button class="btn btn-sm" onclick="toggleEdit(' + i + ',' + isArchive + ')">取消</button>' +
+    '<button class="btn btn-sm btn-primary" onclick="saveEdit(' + i + ',' + isArchive + ')">保存</button>' +
+  '</div>';
+}
+
+function toggleEdit(i, isArchive) {
+  const box = document.getElementById("edit-" + i);
+  if (box.style.display === "none") {
+    const t = isArchive ? state.archived[i] : state.tasks[i];
+    box.innerHTML = editHtml(t, i, isArchive);
+    box.style.display = "block";
+  } else {
+    box.style.display = "none";
+    box.innerHTML = "";
+  }
+}
+function collection(isArchive) { return isArchive ? state.archived : state.tasks; }
+function saveEdit(i, isArchive) {
+  const t = collection(isArchive)[i];
+  const title = document.getElementById("edTitle-" + i).value.trim();
+  if (!title) { showToast("任务内容不能为空"); return; }
+  t.title = title;
+  const due = document.getElementById("edDue-" + i).value;
+  t.due = due || "无";
+  t.reminder = document.getElementById("edReminder-" + i).value;
+  t.note = document.getElementById("edNote-" + i).value.trim();
+  save();
+}
+function completeTask(i) {
+  const t = state.tasks.splice(i, 1)[0];
+  t.status = "已完成";
+  t.completed = todayStr();
+  state.archived.push(t);
+  save();
+}
+function restoreTask(i) {
+  const t = state.archived.splice(i, 1)[0];
+  t.status = "进行中";
+  t.completed = "";
+  state.tasks.push(t);
+  save();
+}
+function deleteTask(i, isArchive) {
+  const t = collection(isArchive)[i];
+  if (!confirm("确认删除「" + t.title + "」？")) return;
+  collection(isArchive).splice(i, 1);
+  save();
+}
+function openAdd() {
+  document.getElementById("addPanel").style.display = "block";
+  document.getElementById("addTitle").value = "";
+  document.getElementById("addDue").value = "";
+  document.getElementById("addNote").value = "";
+  document.getElementById("addReminder").value = "无";
+  document.getElementById("addTitle").focus();
+}
+function closeAdd() { document.getElementById("addPanel").style.display = "none"; }
+function addTask() {
+  const title = document.getElementById("addTitle").value.trim();
+  if (!title) { showToast("请填写任务内容"); return; }
+  const maxId = state.tasks.concat(state.archived).reduce(function (m, t) {
+    const n = parseInt(String(t.id).replace("T", ""), 10);
+    return isNaN(n) ? m : Math.max(m, n);
+  }, 0);
+  state.tasks.push({
+    id: "T" + (maxId + 1),
+    title: title,
+    status: "进行中",
+    due: document.getElementById("addDue").value || "无",
+    reminder: document.getElementById("addReminder").value,
+    reminderId: "无独立自动化",
+    created: todayStr(),
+    completed: "",
+    note: document.getElementById("addNote").value.trim()
+  });
+  closeAdd();
+  save();
+}
+
+function load() {
+  fetch("/api/todos").then(function (r) { return r.json(); }).then(function (data) {
+    state = data;
+    render();
+  }).catch(function () { showToast("加载失败"); });
+}
+function save() {
+  fetch("/api/todos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(state)
+  }).then(function (r) { return r.json(); }).then(function (res) {
+    if (res.ok) { showToast("已保存到 Todo 表"); load(); }
+    else { showToast("保存失败：" + (res.error || "未知错误")); }
+  }).catch(function () { showToast("保存失败"); });
+}
+load();
+</script>
+</body>
+</html>
