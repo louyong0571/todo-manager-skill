@@ -8,7 +8,10 @@ the manual UI. No third-party dependencies.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,7 +20,47 @@ from urllib.parse import urlparse
 TODO_PATH = Path(r"C:\Users\admin\.workbuddy\todo\TODOS.md")
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 HTML_PATH = ASSETS / "todo_app.html"
+VAULT_SCRIPT = Path(__file__).resolve().parent / "vault.cjs"
 PORT = 8765
+
+
+def find_node() -> str:
+    """Locate a Node.js binary for the encrypted vault helper."""
+    env = os.environ.get("TODO_NODE", "").strip()
+    if env and Path(env).exists():
+        return env
+    found = shutil.which("node")
+    if found:
+        return found
+    base = Path.home() / ".workbuddy" / "binaries" / "node" / "versions"
+    if base.exists():
+        for ver in sorted(base.iterdir(), reverse=True):
+            exe = ver / ("node.exe" if os.name == "nt" else "bin/node")
+            if exe.exists():
+                return str(exe)
+    raise RuntimeError("未找到 Node.js，请安装 Node 18+ 或设置环境变量 TODO_NODE")
+
+
+def vault_call(command: str, payload: dict | None = None, item_id: str = "") -> dict:
+    """Run vault.cjs. Secrets/passwords travel only over stdin, never argv or disk."""
+    args = [find_node(), str(VAULT_SCRIPT), command]
+    if item_id:
+        args.append(item_id)
+    stdin_data = json.dumps(payload or {}, ensure_ascii=False) if payload is not None else ""
+    proc = subprocess.run(
+        args,
+        input=stdin_data.encode("utf-8"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=30,
+    )
+    out = proc.stdout.decode("utf-8", "replace").strip()
+    line = out.splitlines()[-1] if out else ""
+    try:
+        return json.loads(line)
+    except Exception:
+        err = proc.stderr.decode("utf-8", "replace").strip()
+        return {"ok": False, "error": err or "保险箱脚本执行异常"}
 
 FIELD_MAP = {
     "状态": "status",
@@ -135,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/todos":
                 data = parse_todos(TODO_PATH.read_text(encoding="utf-8"))
                 self._json(200, data)
+            elif path == "/api/vault/status":
+                self._json(200, vault_call("status"))
             else:
                 self._send(404, "Not found")
         except Exception as exc:
@@ -149,6 +194,41 @@ class Handler(BaseHTTPRequestHandler):
                 payload["updated"] = now_str()
                 TODO_PATH.write_text(render_todos(payload), encoding="utf-8")
                 self._json(200, {"ok": True, "updated": payload["updated"]})
+            elif path.startswith("/api/vault/"):
+                length = int(self.headers.get("Content-Length", 0))
+                raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+                payload = json.loads(raw or "{}")
+                action = path[len("/api/vault/"):]
+                password = payload.get("password", "")
+                if action == "init":
+                    result = vault_call("init", {"password": password})
+                elif action == "list":
+                    result = vault_call("list", {"password": password})
+                elif action == "get":
+                    result = vault_call("get", {"password": password}, str(payload.get("id", "")))
+                elif action == "add":
+                    result = vault_call("add", {
+                        "password": password,
+                        "title": payload.get("title", ""),
+                        "content": payload.get("content", ""),
+                        "note": payload.get("note", ""),
+                    })
+                elif action == "update":
+                    upd = {"password": password}
+                    for key in ("title", "content", "note"):
+                        if key in payload:
+                            upd[key] = payload[key]
+                    result = vault_call("update", upd, str(payload.get("id", "")))
+                elif action == "delete":
+                    result = vault_call("delete", {"password": password}, str(payload.get("id", "")))
+                elif action == "change-password":
+                    result = vault_call("change-password", {
+                        "oldPassword": payload.get("oldPassword", ""),
+                        "newPassword": payload.get("newPassword", ""),
+                    })
+                else:
+                    result = {"ok": False, "error": "未知的保险箱操作"}
+                self._json(200 if result.get("ok") else 400, result)
             else:
                 self._send(404, "Not found")
         except Exception as exc:
