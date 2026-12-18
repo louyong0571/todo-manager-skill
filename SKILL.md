@@ -25,6 +25,10 @@ agent_created: true
   - 配置：`C:\Users\admin\.workbuddy\todo\notify.json`（含密钥，敏感文件，勿外传）
   - 详见 `references/notify-setup.md`
   - `enabled=false` 或配置缺失时脚本安全跳过，退出码 0，不影响自动化运行。
+- **秘密保险箱（加密）**：
+  - 数据：`C:\Users\admin\.workbuddy\todo\vault.json`（**只存密文**，无明文、无主密码）
+  - 脚本：`scripts/vault.cjs`（Node 内置 crypto，零第三方依赖；已在本机 PATH 的 `node`，否则用 `C:\Users\admin\.workbuddy\binaries\node\versions\22.22.2-2\node.exe`）
+  - 算法与结构详见 `references/vault-schema.md`
 
 ## 表结构
 
@@ -111,6 +115,42 @@ agent_created: true
 **微信边界**：微信个人号和微信内 AI 助手都没有对外开放的发送接口，不存在合规的"直接发到微信好友/助手"方案。只能通过 Server酱³/PushPlus 这类微信服务号推送。遇到此类请求，直接说明限制并推荐这两个通道，不要尝试逆向方案。
 
 **隐私边界**：`notify.json` 里有密钥，任何时候都不要把它贴进对话或写进记忆文件。
+
+### F. 秘密保险箱（加密存储，明文不落盘）
+
+用途：保存"不想被别人看到"的敏感内容（各类密码、口令、证件号、私密备忘）。**铁律：明文和主密码一律不写进任何文件**（包括 TODOS.md、vault.json、memory、临时 md）；vault.json 只保存密文与加密参数。
+
+**加密模型**（非对称）：
+- X25519 密钥对；公钥明文存 `vault.json`，私钥用主密码经 scrypt 派生 KEK + AES-256-GCM 包裹后存储。
+- 每条秘密用公钥加密（临时 X25519 + HKDF + AES-256-GCM 包裹随机 DEK，再用 DEK 加密 JSON 载荷），解密需先用主密码解出私钥。
+- **改主密码只重新包裹私钥，密文条目原样不动**。
+
+**调用约定**：`node scripts/vault.cjs <命令> [id]`，JSON 请求走 **stdin**（主密码也只能放 stdin JSON，禁止出现在命令行参数、文件名或临时文件里），stdout 返回单行 JSON `{ok, ...}`。
+
+1. **初始化**（首次）：
+   - `node scripts/vault.cjs status` 看 `initialized`。
+   - 若未初始化，告知用户需要设置一个**至少 8 位的主密码**。优先引导用户打开可视化看板 →「秘密保险箱」标签自行输入（避免密码出现在聊天记录里）；若用户坚持在对话里设置，用 `printf '%s' '<JSON>' | node scripts/vault.cjs init`，JSON 为 `{"password":"..."}`。
+2. **新增秘密**（用户说"帮我记个秘密/存一下密码/加密保存这个"）：
+   - 从用户话语提取 `title`（简短标题）、`content`（要保护的正文）、`note`（可选备注）。
+   - 需要用户提供主密码（对话中用户没给就问；或建议去「秘密保险箱」页面自己录入）。
+   - `printf '%s' '<JSON>' | node scripts/vault.cjs add`，JSON：`{"password","title","content","note"}`。返回 `id`（S1、S2…）。
+   - 确认时只回报标题和 `id`，**不要在回复里复述秘密正文**。
+3. **查看/列出**（用户说"看看我的秘密/取一下 XX"）：
+   - 列出标题：`printf '%s' '{"password":"..."}' | node scripts/vault.cjs list`
+   - 查看某条：`printf '%s' '{"password":"..."}' | node scripts/vault.cjs get <id>`
+   - 内容只输出给用户本人，不要写入任何文件、不要在后续总结里重复。
+4. **修改/删除**：
+   - 修改：`printf '%s' '<JSON>' | node scripts/vault.cjs update <id>`，JSON 含 `password` 及待改字段（`title`/`content`/`note` 任选）。
+   - 删除：`printf '%s' '{"password":"..."}' | node scripts/vault.cjs delete <id>`；删除前向用户确认。
+5. **修改主密码**（用户说"改保险箱密码"）：
+   - 需要旧密码 + 新密码（≥8 位，两次一致）：`printf '%s' '<JSON>' | node scripts/vault.cjs change-password`，JSON：`{"oldPassword","newPassword"}`。
+   - 成功后告知"已重新包裹私钥，已有密文条目未变动"。绝不要私自重置；若旧密码丢失则无法解密（无后门、无找回）。
+6. **可视化操作**：看板「秘密保险箱」标签支持初始化、解锁、查看、新增、编辑、删除、修改主密码；密码只保存在页面内存，刷新或点「锁定」即清除，不会写入磁盘。
+7. **安全约束**：
+   - 密码错误时脚本返回 `密码错误或保险箱数据已损坏`；直接回报，不要反复尝试。
+   - 不要为了"方便"把主密码存进 vault.json、notify.json、SKILL.md、memory 或任何地方，也不要创建明文备份。
+   - 用户通过看板改动后，与 Todo 同理：以磁盘上的 vault.json 为准，AI 不缓存明文。
+   - 用户只要求"记个秘密"时，不要顺手写进 TODOS.md 的待办或备注。
 
 ## 日期解析规则
 
